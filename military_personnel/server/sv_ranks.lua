@@ -35,6 +35,9 @@ function m.refreshRanks(faction)
 end
 
 function m.rankTarget(id)
+    local active = m.indexedPlayer(id)
+    if active then return active, active:GetCharacter() end
+    -- A character can already be selected before PlayerLoadedCharacter fires.
     for _, client in ipairs(player.GetAll()) do
         local character = client:GetCharacter()
         if character and character:GetID() == id then return client, character end
@@ -47,6 +50,7 @@ local function profile(faction, id)
 end
 
 local function compatible(ctx, target, character)
+    if target == ctx.offline and target then return target.isCurrent() end
     return m.current(ctx) and IsValid(target) and rawequal(target:GetCharacter(), character)
         and character:GetFaction() == ctx.character:GetFaction()
 end
@@ -102,7 +106,7 @@ end
 function ranks.Inspect(client, id, done)
     if not validID(id) then return done(nil, "INVALID") end
     m.authorized(client, "rank.assign", id, function(ctx, recheck)
-        local target, character = m.rankTarget(id)
+        local target, character = ctx.rankSubject.player, ctx.rankSubject.char
         if not target or not compatible(ctx, target, character) then return nil, "DENIED" end
         local row, err = profile(ctx.faction, id)
         if not row then return nil, err or "NO_PROFILE" end
@@ -180,7 +184,7 @@ function ranks.Assign(client, id, plan, done)
     end
 
     m.authorized(client, "rank.assign", id, function(ctx, recheck)
-        local target, character = m.rankTarget(id)
+        local target, character = ctx.rankSubject.player, ctx.rankSubject.char
         if not target or not compatible(ctx, target, character) then return nil, "DENIED" end
         local digest = util.SHA256(table.concat({"rank", ctx.faction, id, action, key or "",
             expected, version, tostring(override == true), reason}, "\n"))
@@ -208,6 +212,9 @@ function ranks.Assign(client, id, plan, done)
                 ",rank_since=" .. (new and now or "NULL") .. " WHERE " .. store.scope() .. " AND character_id=" .. id
         }
         local kind = "rank." .. action .. (override and ".override" or "")
+        if not m.rs.verifyOffline(ctx) then return nil, "STALE" end
+        for _, check in ipairs(ctx.guards) do if not check() then return nil, "STALE" end end
+        if not m.current(ctx) then return nil, "SESSION_CHANGED" end
         local result, code = store.commit(ctx, request, digest, revision, batch,
             {kind = kind, subject = ctx.faction, target = id, name = character:GetName(), reason = reason,
                 before = old and util.TableToJSON(m.publicRank(old)), after = new and util.TableToJSON(m.publicRank(new)) or "null"})

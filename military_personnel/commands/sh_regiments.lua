@@ -14,3 +14,6 @@ end
 register("MilitaryRegiments", "units", "Подразделения и кадровые операции")
 register("MilitaryApplications", "applications", "Мои заявки")
 register("MilitaryPositions", "positions", "Справочник должностей")
+register("MilitaryProfile", "profile", "Моё личное дело и история назначений")
+register("MilitaryPersonnel", "roster", "Список личного состава")
+register("MilitaryHistory", "profile", "Моя кадровая история")

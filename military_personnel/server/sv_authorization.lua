@@ -1,7 +1,37 @@
 local m = ix.military
 local generations = setmetatable({}, {__mode = "k"})
 
+-- Only selected characters enter this index. A selection also invalidates
+-- any in-flight offline lookup, even if the player switches back immediately.
+local active, selected = {}, setmetatable({}, {__mode="k"})
+local offlineChecks = setmetatable({}, {__mode="v"})
+
+function m.watchOffline(id)
+    local generation = offlineChecks[id] or {}
+    offlineChecks[id] = generation
+    return function() return offlineChecks[id] == generation end
+end
+
+function m.untrack(id)
+    active[id], offlineChecks[id] = nil, nil
+end
+
+function m.track(ctx)
+    local last = selected[ctx.player]
+    if last and active[last] == ctx.player then m.untrack(last) end
+    offlineChecks[ctx.id] = nil
+    active[ctx.id], selected[ctx.player] = ctx.player, ctx.id
+end
+
+function m.indexedPlayer(id)
+    local client = active[id]
+    if IsValid(client) and client:GetCharacter() and client:GetCharacter():GetID() == id then return client end
+end
+
 function m.invalidate(player)
+    local id = selected[player]
+    if id and active[id] == player then m.untrack(id) end
+    selected[player] = nil
     generations[player] = (generations[player] or 0) + 1
 end
 
@@ -34,11 +64,13 @@ local function allowed(ctx, action, id)
     if action == "profile.self" then return id == ctx.id end
     if action == "ranks.list" or action == "regiments" then return id == nil end
     if action == "rank.assign" and type(id) == "number" then
-        local target, character = m.rankTarget(id)
-        if not target or character:GetFaction() ~= ctx.character:GetFaction() then return false end
-        local victim = m.rs.profile(ctx.faction, id)
-        return victim and m.rs.can(ctx, "rank", victim.unit_id, target) and m.current(ctx) and IsValid(target)
-            and rawequal(target:GetCharacter(), character) and character:GetFaction() == ctx.character:GetFaction()
+        ctx.guards = ctx.guards or {}
+        local target = ctx.rankSubject or m.rs.target(ctx, id)
+        if not target then return false end
+        ctx.rankSubject = target
+        if not m.rs.can(ctx, "rank", target.row.unit_id, target.player) then return false end
+        for _, check in ipairs(ctx.guards) do if not check() then return false end end
+        return m.current(ctx)
     end
     if id ~= nil or (action ~= "config.manage" and action ~= "logs.view" and action ~= "ranks.manage") then
         return false

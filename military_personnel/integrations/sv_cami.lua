@@ -30,6 +30,15 @@ function m.adminAccess(player, action, target)
     local privilege = "MPS - " .. label
     local ok, registered = pcall(CAMI.GetPrivilege, privilege)
     if not ok or not registered then return false end
+    -- An offline character has no Player. The provider must explicitly check
+    -- immunity against its owner, even if another character is currently online.
+    local offline = type(target) == "table" and target.owner and target.id and target.isCurrent
+    if offline then
+        local success, immuneOK = pcall(hook.Run, "MilitaryOfflineTargetAllowed",
+            player, target.owner, target.id, action)
+        if not success or immuneOK ~= true then return false end
+        target = nil
+    end
     local granted = m.await(function(finish)
         CAMI.PlayerHasAccess(player, privilege, function(allowed, reason)
             local fallback = type(reason) == "string" and reason:lower():find("fallback", 1, true)

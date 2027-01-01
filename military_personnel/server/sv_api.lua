@@ -40,6 +40,7 @@ local function commit(ctx, request, digest, revision, change, event)
             "," .. text(event.kind) .. "," .. target .. "," .. text(event.subject) .. "," ..
             (event.before and text(event.before) or "NULL") .. "," .. text(event.after) .. "," ..
             text(event.reason) .. "," .. now .. ")"
+    local notify = m.queueNotice(ctx, event, batch, now, eventID)
     local ok, err = db.transaction(batch)
     if not ok then
         -- A lost response or driver retry may mask an already successful commit.
@@ -54,6 +55,13 @@ local function commit(ctx, request, digest, revision, change, event)
     end
     if not pcall(hook.Run, "MilitaryCoreCommitted", eventID, event.kind, ctx.id, revision) then
         ErrorNoHalt("[MPS] Ошибка слушателя MilitaryCoreCommitted.\n")
+    end
+    if notify then
+        local client = m.rankTarget(event.target)
+        local recipient = client and m.session(client)
+        if recipient and recipient.faction == ctx.faction then
+            m.dispatch(function() return m.deliver(recipient) end, function() end)
+        end
     end
     return {revision = revision, replay = false}
 end

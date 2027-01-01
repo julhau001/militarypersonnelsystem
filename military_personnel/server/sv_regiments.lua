@@ -44,6 +44,7 @@ function r.eventID(ctx)
 end
 
 function r.commit(ctx, revision, batch, kind, subject, before, after, target, name)
+    if not r.verifyOffline(ctx) then return nil, "STALE" end
     if not m.current(ctx) then return nil, "SESSION_CHANGED" end
     for _, check in ipairs(ctx.guards) do
         if not check() then return nil, "STALE" end
@@ -94,7 +95,7 @@ local function labels(p, position)
 end
 
 local known = {roster=true, review=true, release=true, accept=true, position=true,
-    exclude=true, delegate=true, rank=true}
+    exclude=true, delegate=true, rank=true, offline=true, history=true, chat=true}
 local function normalize(p, position)
     if not r.id(p.id) then return end
     local d = labels(p, position)

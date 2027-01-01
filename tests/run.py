@@ -66,9 +66,29 @@ try:
     lua.execute((root / "tests/harness.lua").read_text(), name="@harness.lua")
     g.testRanks = lambda: lua.execute((root / "tests/ranks.lua").read_text(), name="@ranks.lua")
     g.testRegiments = lambda: lua.execute((root / "tests/regiments.lua").read_text(), name="@regiments.lua")
+    g.testPersonnel = lambda: lua.execute((root / "tests/personnel.lua").read_text(), name="@personnel.lua")
     if os.getenv("MPS_TEST_CAMI"):
         g.CAMISource = Path(os.environ["MPS_TEST_CAMI"]).read_text()
-    if os.getenv("MPS_TEST_STAGE3"):
+    if os.getenv("MPS_TEST_STAGE4"):
+        with zipfile.ZipFile(os.environ["MPS_TEST_STAGE4"]) as archive:
+            g.include = lambda path: lua.execute(archive.read("military_personnel/" + path), name="@" + path)
+            lua.execute("""
+                ix.faction.indices[1].uniqueID = "usarmy"
+                local old = boot()
+                assert(old.state == "ready" and countRows("migrations") == 3)
+                run(function(cb) old.personnel.Get(actor, char.id, cb) end)
+                legacyEvents = countRows("events")
+            """)
+        g.include = load
+        lua.execute("""
+            local updated = boot()
+            assert(updated.state == "ready" and countRows("migrations") == 4)
+            local p = run(function(cb) updated.personnel.Get(actor, char.id, cb) end)
+            assert(p.revision == 1 and p.rankID == "pvt" and countRows("notices") == 0)
+            assert(boot().state == "ready" and countRows("events") == legacyEvents)
+            print("PASS stage 4 upgrade, no retroactive notifications or repeated seed")
+        """)
+    elif os.getenv("MPS_TEST_STAGE3"):
         with zipfile.ZipFile(os.environ["MPS_TEST_STAGE3"]) as archive:
             g.include = lambda path: lua.execute(archive.read("military_personnel/" + path), name="@" + path)
             lua.execute("""
@@ -82,7 +102,7 @@ try:
         g.include = load
         lua.execute("""
             local updated = boot()
-            assert(updated.state == "ready" and countRows("migrations") == 3)
+            assert(updated.state == "ready" and countRows("migrations") == 4)
             local p = run(function(cb) updated.personnel.Get(actor, char.id, cb) end)
             assert(p.revision == 1 and p.rankID == "pvt" and not p.unitID)
             assert(countRows("events") == legacyEvents + 1 and countRows("units") == 4)
@@ -102,11 +122,11 @@ try:
         g.include = load
         lua.execute("""
             local updated = boot()
-            assert(updated.state == "ready" and countRows("migrations") == 3)
+            assert(updated.state == "ready" and countRows("migrations") == 4)
             local p = run(function(done) updated.personnel.Get(actor, char.id, done) end)
             assert(p.revision == 1 and p.characterID == char.id and not p.rankID)
             assert(countRows("events") == 1 and countRows("personnel") == 1)
-            assert(boot().state == "ready" and countRows("migrations") == 3)
+            assert(boot().state == "ready" and countRows("migrations") == 4)
             print("PASS upgrade from stage 2, original profile, audit and repeat migration")
         """)
     else:

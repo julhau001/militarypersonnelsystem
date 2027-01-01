@@ -17,7 +17,7 @@ if adapter == "mysqloo" then
 end
 local m = boot()
 assert(m.state == "ready", m.failure)
-assert(countRows("migrations") == 3)
+assert(countRows("migrations") == 4)
 local total = 0
 for _, p in pairs(privileges) do
     assert(p.MinAccess == "superadmin")
@@ -171,7 +171,7 @@ end
 
 local saved = countRows("settings")
 m = boot()
-assert(version(saved) == 16 and countRows("migrations") == 3)
+assert(version(saved) == 16 and countRows("migrations") == 4)
 Schema.folder = "other"
 m = boot()
 assert(version(0) == 12)
@@ -200,6 +200,7 @@ end
 
 testRanks()
 testRegiments()
+testPersonnel()
 assert(executeSQL("UPDATE ix_mps_migrations SET checksum='damaged'") ~= false)
 m = boot()
 assert(m.state == "blocked" and m.failure == "MIGRATION_MISMATCH")

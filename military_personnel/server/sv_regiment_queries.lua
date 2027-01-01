@@ -28,40 +28,21 @@ local function collection(ctx, pos, parent, page)
     return result
 end
 
-local function members(ctx, unit, page, descendants)
-    if not ctx.graph.units[unit] or not r.can(ctx, "roster", unit) then return nil, "DENIED" end
-    local ids = {q(unit)}
-    if descendants and (ctx.graph.units[unit].inherit or m.adminAccess(ctx.player, "personnel.manage")) then
-        for id in pairs(ctx.graph.units) do
-            if id ~= unit and r.contains(ctx.graph, unit, id) then ids[#ids+1] = q(id) end
-        end
-    end
-    local rows, err = m.db.query("SELECT character_id,unit_id,rank_id,position_id,revision FROM ix_mps_personnel WHERE " ..
-        r.scope(ctx.faction) .. " AND unit_id IN (" .. table.concat(ids, ",") ..
-        ") ORDER BY character_id LIMIT 10 OFFSET " .. (page-1)*10)
-    if not rows then return nil, err end
-    for _, row in ipairs(rows) do
-        row.character_id = tonumber(row.character_id)
-        local _, char = m.rankTarget(row.character_id)
-        if char and char:GetFaction() == ctx.character:GetFaction() then row.name = char:GetName() end
-    end
-    return {entries=rows}
-end
-
 local function inspect(ctx, id)
     local target, err = r.target(ctx, id)
     if not target then return nil, err end
     local row = target.row
     local rights = {}
+    local editable = not target.offline or r.offlineAccess(ctx, target.player, row.unit_id)
     local visible = id == ctx.id
     for _, action in ipairs({"roster","release","position","exclude"}) do
         rights[action] = r.can(ctx, action, row.unit_id, target.player)
         visible = visible or rights[action]
     end
-    rights.transfer = rights.release or m.adminAccess(ctx.player, "transfer.manage", target.player)
+    rights.transfer = editable and (rights.release or m.adminAccess(ctx.player, "transfer.manage", target.player))
     rights.override = m.adminAccess(ctx.player, "hierarchy.override", target.player)
-    rights.appoint = m.adminAccess(ctx.player, "command.assign", target.player)
-    rights.delegate = row.unit_id and r.command(ctx, "delegate", row.unit_id) and
+    rights.appoint = editable and m.adminAccess(ctx.player, "command.assign", target.player)
+    rights.delegate = editable and row.unit_id and r.command(ctx, "delegate", row.unit_id) and
         r.commander(ctx.faction, row.unit_id) == ctx.id or false
     if not visible and not rights.transfer and not rights.appoint and not rights.delegate then return nil, "DENIED" end
     local commander, issue
@@ -72,7 +53,8 @@ end
 
 function m.regiments.Query(client, query, opts, done)
     if type(opts) ~= "table" then return done(nil, "INVALID") end
-    local page, unit, id, tree = opts.page or 1, opts.unit, opts.target, opts.descendants == true
+    opts = table.Copy(opts)
+    local page, unit, id = opts.page or 1, opts.unit, opts.target
     if not r.number(page,1,100000) or (unit ~= nil and not r.id(unit)) then return done(nil, "INVALID") end
     m.authorized(client, "regiments", nil, function(ctx)
         ctx.graph, ctx.guards = r.graphs[ctx.faction], {}
@@ -87,15 +69,16 @@ function m.regiments.Query(client, query, opts, done)
             result = {entry=table.Copy(d), manage=manage, roster=r.can(ctx, "roster", unit),
                 inbox=r.can(ctx, "review", unit) or r.can(ctx, "release", unit) or r.can(ctx, "accept", unit)}
             if not manage then result.entry.actions = nil end
-        elseif query == "members" then result, err = members(ctx, unit, page, tree)
+        elseif query == "members" or query == "roster" then result, err = r.roster(ctx, opts, query=="members")
+        elseif query == "profile" then result, err = r.card(ctx, id or ctx.id, page)
         elseif query == "applications" then result, err = r.inbox(ctx, unit, page)
         elseif query == "inspect" then result, err = inspect(ctx, id)
         else return nil, "INVALID" end
         if not result then return nil, err end
-        for _, check in ipairs(ctx.guards) do if not check() then return nil, "STALE" end end
         local own, failure = r.profile(ctx.faction, ctx.id)
         if not own then return nil, failure end
-        result.page, result.unit, result.faction = page, unit, ctx.faction
+        for _, check in ipairs(ctx.guards) do if not check() then return nil, "STALE" end end
+        result.page, result.unit, result.faction = page, result.unit or unit, ctx.faction
         result.catalogRevision = ctx.graph.revision
         result.rankRevision = m.rankCatalog(ctx.faction).revision
         result.own = {name=ctx.character:GetName(), class=r.class(ctx.character), rank=own.rank_id,

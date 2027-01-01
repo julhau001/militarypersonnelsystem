@@ -26,7 +26,7 @@ local tables = {
         transfer_plan TEXT NOT NULL, UNIQUE (schema_id,slot_key)]]}
 }
 
-function m.migrate()
+function m.migrateRegiments()
     local ok, err = m.migrateRanks()
     if not ok then return nil, err end
     local statements = {}
@@ -42,7 +42,7 @@ function m.migrate()
     local signature = table.concat(statements, "\n")
     for _, key in ipairs(keys) do signature = signature .. "\n" .. key .. ":" .. indexes[key] end
     local checksum = util.SHA256(signature)
-    local row, failure = m.store.first("SELECT version,checksum FROM ix_mps_migrations ORDER BY version DESC LIMIT 1")
+    local row, failure = m.store.first("SELECT version,checksum FROM ix_mps_migrations WHERE version<=3 ORDER BY version DESC LIMIT 1")
     if not row then return nil, failure end
     local create = tonumber(row.version) == 2
     if not create and (tonumber(row.version) ~= 3 or row.checksum ~= checksum) then

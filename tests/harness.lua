@@ -126,3 +126,17 @@ function actor:SetNetVar(key, value) self[key] = value end
 function util.TableToJSON(value) return encodeJSON(value) end
 function util.JSONToTable(value) return decodeJSON(value) end
 function Color(...) return {...} end
+
+ix.lang = {AddTable = function() end}
+function actor:SteamID64() return "76561198000000123" end
+function actor:NotifyLocalized(key, value)
+    self.messages = self.messages or {}
+    table.insert(self.messages, {key=key,value=value})
+end
+function actor:Alive() return true end
+function char:GetModel() return "models/player/kleiner.mdl" end
+
+assert(executeSQL([[CREATE TABLE ix_characters (
+    id BIGINT PRIMARY KEY, `schema` VARCHAR(64), steamid VARCHAR(20), name VARCHAR(255),
+    model VARCHAR(255), faction VARCHAR(128))]]) ~= false)
+ix.option = {Get=function() return "russian" end}

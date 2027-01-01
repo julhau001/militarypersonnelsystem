@@ -3,7 +3,7 @@ local r, store, q = m.rs, m.store, m.db.text
 
 function r.profile(faction, id)
     if not r.number(id, 1, 4294967295) then return nil, "INVALID" end
-    local row, err = store.first("SELECT character_id,unit_id,position_id,rank_id,joined_at,revision" ..
+    local row, err = store.first("SELECT character_id,unit_id,position_id,rank_id,rank_since,joined_at,revision" ..
         " FROM ix_mps_personnel WHERE " .. r.scope(faction) .. " AND character_id=" .. id)
     if not row then return nil, err or "NO_PROFILE" end
     row.character_id, row.revision = tonumber(row.character_id), tonumber(row.revision)
@@ -19,19 +19,28 @@ function r.eligible(faction, rule, char, rankID)
     if not rule or not rule.active then return false end
     local rank = m.rankCatalog(faction).byID[rankID]
     if rule.minLevel > 0 and (not rank or not rank.active or rank.level < rule.minLevel) then return false end
-    return rule.classes == "" or r.has(rule.classes, r.class(char))
+    if rule.classes == "" then return true end
+    local class = r.class(char)
+    return class ~= "" and r.has(rule.classes, class)
 end
 
 function r.target(ctx, id)
     if not r.number(id, 1, 4294967295) then return nil, "INVALID" end
     local client, char = m.rankTarget(id)
-    if not char or not m.current(ctx) or char:GetFaction() ~= ctx.character:GetFaction() then
+    if not char then
+        local target, err = r.offlineTarget(ctx, id)
+        if not target then return nil, err end
+        if ctx.plan and not r.offlineAccess(ctx, target.player, target.row.unit_id) then return nil, "DENIED" end
+        return target
+    end
+    if not m.current(ctx) or char:GetFaction() ~= ctx.character:GetFaction() then
         return nil, "TARGET_UNAVAILABLE"
     end
     local class = char:GetClass()
     local owner = client:SteamID64()
+    local session = m.session(client)
     local function valid()
-        return IsValid(client) and rawequal(client:GetCharacter(), char) and char:GetClass() == class
+        return session and m.current(session) and IsValid(client) and rawequal(client:GetCharacter(), char) and char:GetClass() == class
             and char:GetFaction() == ctx.character:GetFaction()
     end
     ctx.guards[#ctx.guards + 1] = valid
@@ -78,6 +87,8 @@ end
 
 function r.can(ctx, action, unit, target)
     if not admin[action] or not m.current(ctx) or not m.providerReady() then return false end
+    if type(target) == "table" and target.owner and target.isCurrent and action ~= "roster"
+        and not r.offlineAccess(ctx, target, unit) then return false end
     if m.adminAccess(ctx.player, admin[action], target) then return m.current(ctx) end
     if not unit or target == ctx.player then return false end
     return r.command(ctx, action, unit) and m.current(ctx)
@@ -154,6 +165,7 @@ local function change(ctx, p)
         else old = p.action end
     elseif mode == "position" then
         local pos = ctx.graph.positions[p.position]
+        if target.offline and pos and pos.classes ~= "" then return nil, "CLASS_REQUIRED" end
         if p.position ~= "" and (not r.matches(pos, unit) or
             not r.eligible(ctx.faction, pos, target.char, row.rank_id)) then return nil, "INVALID_POSITION" end
         if not r.can(ctx, "position", unit.id, target.player) then return nil, "DENIED" end

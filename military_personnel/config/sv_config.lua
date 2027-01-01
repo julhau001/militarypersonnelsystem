@@ -22,3 +22,9 @@ ix.military.config.regiments = {
         -- usarmy = {distinctSigners = true, allowRankRemoval = false}
     }
 }
+
+ix.military.config.chat = {
+    unit = {enabled=true, descendants=false},
+    command = {enabled=true, descendants=false},
+    maxLength = 200, cooldown = 2
+}

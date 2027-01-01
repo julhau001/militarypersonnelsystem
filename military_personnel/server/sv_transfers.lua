@@ -26,10 +26,12 @@ function r.transferPlan(ctx, target, p)
         rankID = nil
     elseif mode ~= "keep" then return nil, "INVALID_RANK" end
     if mode == "keep" and p.override then return nil, "INVALID" end
+    if target.offline and unit.classes ~= "" then return nil, "CLASS_REQUIRED" end
     if not r.eligible(ctx.faction, unit, target.char, rankID) then return nil, "REQUIREMENTS" end
     local posID = p.position
     if posID == nil then posID = row.position_id end
     local pos = ctx.graph.positions[posID]
+    if target.offline and pos and pos.classes ~= "" and r.matches(pos, unit) then return nil, "CLASS_REQUIRED" end
     if not r.matches(pos, unit) or not r.eligible(ctx.faction, pos, target.char, rankID) then
         if p.position ~= nil and p.position ~= "" then return nil, "INVALID_POSITION" end
         posID = nil

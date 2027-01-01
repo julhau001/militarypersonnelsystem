@@ -5,7 +5,16 @@ local function ensureProfile(client)
     if m.state ~= "ready" or not IsValid(client) then return end
     local character = client:GetCharacter()
     if not character then return end
-    m.personnel.Get(client, character:GetID(), function(_, err)
+    local ctx = m.session(client)
+    if not ctx then return end
+    m.track(ctx)
+    m.personnel.Get(client, character:GetID(), function(profile, err)
+        if profile and m.current(ctx) then
+            m.dispatch(function()
+                m.observe(ctx)
+                return m.deliver(ctx)
+            end, function() end)
+        end
         if err and err ~= "SESSION_CHANGED" and err ~= "DENIED" then
             ErrorNoHalt("[MPS] Профиль недоступен (" .. err .. ").\n")
         end
@@ -25,6 +34,10 @@ end
 
 function plugin:PlayerDisconnected(client)
     m.invalidate(client)
+end
+
+function plugin:CharacterDeleted(client, id)
+    if type(id) == "number" then m.untrack(id) end
 end
 
 function plugin:CharacterVarChanged(character, key)

@@ -70,7 +70,7 @@ local errors = {
     ID_TAKEN = "Этот идентификатор уже занят или выведен из обращения.",
     INVALID_TRANSITION = "Проверьте направление изменения и активность звания.",
     NO_HISTORY = "Персонаж ранее не имел этого звания.",
-    CLASS_REQUIRED = "Специальность не соответствует званию.",
+    CLASS_REQUIRED = "Требуется активный персонаж подходящего класса.",
     NO_PROFILE = "Профиль пока недоступен.", BUSY = "Запрос уже обрабатывается.",
     NOT_READY = "Кадровая система пока недоступна."
 }
@@ -232,7 +232,7 @@ end
 
 local function inspect(rank)
     local revision = page.revision
-    Derma_StringRequest("Кадровое действие", "ID активного персонажа Helix", "", function(value)
+    Derma_StringRequest("Кадровое действие", "ID персонажа Helix", "", function(value)
         chosen = {rank = rank, revision = revision}
         request({action = "inspect", target = tonumber(value)})
     end)

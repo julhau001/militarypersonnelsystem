@@ -15,11 +15,11 @@ local function receive(client, id, raw)
     local packet = type(raw) == "string" and util.JSONToTable(raw, false, true) or raw
     if type(packet) ~= "table" or type(packet.action) ~= "string" or #packet.action > 24 then return end
     local action = packet.action
+    local session = m.session(client)
     local function done(result, err)
         state.pending = false
-        if ix.military ~= m or not IsValid(client) or not client:GetCharacter() or
-            client:GetCharacter():GetID() ~= id then return end
-        local json = util.TableToJSON({action=action, result=result, error=err, write=packet.write==true})
+        if ix.military ~= m or not session or not m.current(session) then return end
+        local json = util.TableToJSON({action=action, result=result, error=err, write=packet.write==true, opening=raw==packet})
         if not json or #json > 60000 then json = '{"error":"RESPONSE_TOO_LARGE"}' end
         net.Start(channel)
         net.WriteUInt(id, 32)

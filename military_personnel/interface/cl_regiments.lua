@@ -4,7 +4,7 @@ local light, muted = Color(229,232,226), Color(176,189,166)
 local green, hover, red = Color(81,103,63), Color(112,132,90), Color(157,65,65)
 local main, current, clientID
 local modals = setmetatable({}, {__mode="k"})
-local labels = {units="Подразделения", positions="Должности", applications="Заявки",
+local labels = {profile="Личное дело", roster="Личный состав", units="Подразделения", positions="Должности", applications="Заявки",
     inspect="Управление военнослужащим", members="Личный состав", details="Подразделение"}
 local errors = {
     INVALID="Проверьте значения полей и причину.", DENIED="Недостаточно полномочий.",
@@ -15,7 +15,8 @@ local errors = {
     DEPTH="Превышена допустимая глубина.", INVALID_PARENT="Проверьте родителя и дочерние части.",
     REQUIREMENTS="Не выполнены условия вступления.", INVALID_POSITION="Эта должность недоступна.",
     APPROVAL_REQUIRED="Необходимо согласование другой стороны и действующие полномочия подписавших.",
-    TARGET_UNAVAILABLE="Персонаж должен быть активен и состоять в вашей фракции.",
+    TARGET_UNAVAILABLE="Профиль персонажа недоступен.",
+    CLASS_REQUIRED="Подтвердите назначение после входа персонажа и проверки класса.",
     COMMAND_CONFLICT="Проверьте текущее командование.", INVALID_UNIT="Подразделение недоступно."
 }
 local statuses = {Pending="Ожидает", Approved="Одобрена", Rejected="Отклонена", Withdrawn="Отозвана", Expired="Истекла"}
@@ -172,7 +173,7 @@ local function editor(info, pos, d)
     end
     add("minLevel","Минимальное старшинство",d.minLevel or 0,"number")
     add("classes","Классы Helix через запятую (без пробелов)",d.classes)
-    add("actions","Права через запятую: roster,review,release,accept,position,exclude,delegate,rank",d.actions)
+    add("actions","Права через запятую: roster,review,release,accept,position,exclude,delegate,rank,chat,history,offline",d.actions)
     add("description","Описание",d.description)
     add("active","Активно",d.active ~= false,"check")
     add("reason","Причина")
@@ -250,8 +251,8 @@ local function details(parent, data)
     button(parent,"Подчинённые части",function() query("units",{unit=d.id}) end)
     button(parent,"Доступные должности",function() query("positions",{unit=d.id}) end)
     if data.roster then
-        button(parent,"Личный состав",function() query("members",{unit=d.id}) end)
-        button(parent,"Состав с подчинёнными",function() query("members",{unit=d.id,descendants=true}) end)
+        button(parent,"Личный состав",function() query("roster",{unit=d.id}) end)
+        button(parent,"Состав с подчинёнными",function() query("roster",{unit=d.id,descendants=true}) end)
     end
     if data.inbox then button(parent,"Заявки и согласования",function() query("applications",{unit=d.id}) end) end
 end
@@ -278,6 +279,153 @@ local function application(parent, a, inbox)
     else decide("withdraw","Отозвать") end
 end
 
+local function date(value)
+    return value and os.date("%d.%m.%Y  %H:%M",tonumber(value)) or "—"
+end
+
+local function badge(parent, path, size)
+    local image = parent:Add("DImage")
+    image:Dock(LEFT)
+    image:SetWide(size)
+    image:DockMargin(6,5,6,5)
+    image:SetKeepAspect(true)
+    image:SetMaterial(ix.militaryDisplay.Insignia(path))
+end
+
+local savedRoster
+local events = {Rank="Звание", Promote="Повышение", Demote="Понижение", Remove="Снятие звания",
+    Unit="Зачисление", Transfer="Перевод", Exclude="Исключение", Position="Должность", Relieve="Снятие должности",
+    Appoint="Назначение командиром", Dismiss="Снятие командования", Approved="Одобрение заявки"}
+
+local function profile(parent, data)
+    local d = data.card
+    local header = row(parent)
+    header:SetTall(116)
+    if d.model and util.IsValidModel(d.model) then
+        local portrait = header:Add("DModelPanel")
+        portrait:Dock(LEFT)
+        portrait:SetWide(110)
+        portrait:SetModel(d.model)
+        portrait:SetCamPos(Vector(48,0,61))
+        portrait:SetLookAt(Vector(0,0,62))
+        portrait:SetFOV(33)
+        portrait.LayoutEntity = function() end
+    end
+    badge(header, d.icon, 44)
+    badge(header, d.emblem, 56)
+    line(header,"#" .. d.character_id .. "    " .. d.name .. (d.online and "     • В сети" or "     • Офлайн"))
+    line(header,(d.title or "Без звания") .. "     /     " .. (d.unit or "Без подразделения"))
+    line(header,d.position or "Без должности",24,true)
+    if d.revision then
+        line(parent,"Класс Helix    " .. (d.class and d.class~="" and d.class or "Нет данных") ..
+            (d.online and "" or ("      •      Последнее наблюдение    " .. date(d.observed))))
+        line(parent,"В звании с    " .. date(d.rankSince) .. "        /        В подразделении с    " .. date(d.joinedAt),24,true)
+    end
+    local actions = row(parent)
+    if savedRoster then button(actions,"Вернуться к составу",function() query("roster",savedRoster) end,false,175) end
+    if d.management then button(actions,"Кадровые действия",function() inspect(d.character_id) end,false,175) end
+    button(actions,"Открыть дело по ID",function()
+        Derma_StringRequest("Личное дело","ID персонажа Helix","",function(id)
+            if tonumber(id) then query("profile",{target=tonumber(id)}) end
+        end)
+    end,false,165)
+    if not d.history then return end
+    line(parent,"ИСТОРИЯ СЛУЖБЫ     /     Страница " .. data.page)
+    if #d.history==0 then line(parent,"Кадровых изменений пока нет.",24,true) end
+    for _, entry in ipairs(d.history) do
+        local details = {}
+        for _, change in ipairs(entry.changes) do
+            local value = change.old and change.new and (change.old .. " → " .. change.new) or change.new or change.old
+            details[#details+1] = (events[change.key] or change.key) .. (value and ("    " .. value) or "")
+        end
+        line(parent,date(entry.time) .. "      " .. table.concat(details,"     •     "))
+        if entry.actor then line(parent,entry.actor .. "     /     " .. entry.reason,24,true) end
+    end
+    local foot = row(parent)
+    local function step(delta) query("profile",{target=d.character_id,page=data.page+delta}) end
+    if data.page>1 then button(foot,"Назад",function() step(-1) end,false,110) end
+    if d.more then button(foot,"Далее",function() step(1) end,false,110) end
+end
+
+local function roster(parent, data)
+    local opts = current.data or {}
+    opts.unit = data.unit
+    savedRoster = opts
+    local filters, fields = row(parent), {}
+    local function field(key, label, width)
+        local entry = filters:Add("DTextEntry")
+        entry:Dock(LEFT)
+        entry:DockMargin(4,5,4,5)
+        entry:SetWide(width)
+        entry:SetPlaceholderText(label)
+        entry:SetText(opts[key] or "")
+        fields[key] = entry
+    end
+    field("search","Имя или ID",165)
+    field("rank","ID звания",112)
+    field("position","ID должности",124)
+    field("class","Класс Helix",120)
+    field("unit","ID части",105)
+    local controls = row(parent)
+    local function choice(list, selected)
+        local combo = controls:Add("DComboBox")
+        combo:Dock(LEFT)
+        combo:DockMargin(4,5,4,5)
+        combo:SetWide(155)
+        combo:SetSortItems(false)
+        for i, label in ipairs(list) do combo:AddChoice(label,nil,selected==i) end
+        return combo
+    end
+    local status = choice({"Любой статус","В сети","Офлайн"},opts.online==nil and 1 or (opts.online and 2 or 3))
+    local sort = choice({"По имени","По старшинству"},opts.sort=="level" and 2 or 1)
+    local tree = controls:Add("DCheckBoxLabel")
+    tree:Dock(LEFT)
+    tree:DockMargin(8,11,4,4)
+    tree:SetWide(160)
+    tree:SetText("С подчинёнными")
+    tree:SetChecked(opts.descendants==true)
+    local function apply()
+        local plan = {descendants=tree:GetChecked(),sort=sort:GetSelectedID()==2 and "level" or "name"}
+        local selected = status:GetSelectedID()
+        if selected and selected>1 then plan.online = selected==2 end
+        for key, entry in pairs(fields) do
+            local value = string.Trim(entry:GetValue())
+            if value~="" then plan[key] = value end
+        end
+        query("roster",plan)
+    end
+    button(controls,"Найти",apply,false,90)
+    for _, entry in pairs(fields) do entry.OnEnter = apply end
+    line(parent,"Подразделение    " .. data.unit .. "      /      Страница " .. data.page,22,true)
+    if #data.entries==0 then line(parent,"По этим условиям никого не найдено.") end
+    for _, d in ipairs(data.entries) do
+        local bar = row(parent)
+        badge(bar,d.icon,30)
+        local b = bar:Add("DButton")
+        b:Dock(FILL)
+        b:SetContentAlignment(4)
+        b:SetTextColor(light)
+        b.Paint = function(self,w,h)
+            if self:IsHovered() then surface.SetDrawColor(green) surface.DrawRect(0,0,w,h) end
+        end
+        local label = (d.online and "В сети" or "Офлайн") .. "     #" .. d.character_id .. "     " ..
+            (d.rank or "—") .. " " .. d.name .. "     /     " .. (d.position or "—") ..
+            "     /     " .. (d.class or "—") .. "     /     " .. d.unit
+        b:SetText(label)
+        b:SetTooltip(label)
+        b.DoClick = function() query("profile",{target=d.character_id}) end
+    end
+    local foot = row(parent)
+    if opts.cursor then button(foot,"В начало",apply,false,120) end
+    if data.cursor then
+        button(foot,"Далее",function()
+            local nextPage = table.Copy(opts)
+            nextPage.cursor, nextPage.page = data.cursor,data.page+1
+            query("roster",nextPage)
+        end,false,120)
+    end
+end
+
 local function show(action, data)
     if IsValid(main) then main:Remove() end
     main = panel(labels[action] .. "    /    " .. data.faction, math.max(930,ScrW()*.7),ScrH()*.82)
@@ -286,13 +434,15 @@ local function show(action, data)
     button(nav,"Должности",function() query("positions") end,false,122)
     button(nav,"Мои заявки",function() query("applications") end,false,130)
     button(nav,"Персонаж по ID",function()
-        Derma_StringRequest("Управление","ID активного персонажа Helix","",function(id) inspect(tonumber(id)) end)
+        Derma_StringRequest("Управление","ID персонажа Helix","",function(id) inspect(tonumber(id)) end)
     end,false,150)
     if data.manage and (action == "units" or action == "positions") then
         button(nav,"Создать",function() editor(data, action == "positions") end,false,110)
     end
     local body = main:Add("DScrollPanel")
     body:Dock(FILL)
+    if action == "profile" then return profile(body,data) end
+    if action == "roster" then return roster(body,data) end
     if action == "inspect" then return personnel(body,data) end
     if action == "details" then return details(body,data) end
     line(body,"Страница " .. data.page .. (data.pages and (" / " .. data.pages) or "") ..
@@ -358,12 +508,13 @@ net.Receive(channel,function()
         query("units")
         return
     end
+    if packet.opening then current, savedRoster = nil, nil end
     if not current or current.action ~= packet.action then current = {action=packet.action} end
     show(packet.action,packet.result)
 end)
 
 function PLUGIN:CharacterLoaded()
     for window in pairs(modals) do if IsValid(window) then window:Remove() end end
-    clientID, current = nil, nil
+    clientID, current, savedRoster = nil, nil, nil
     if ix.militaryDisplay.CloseRanks then ix.militaryDisplay.CloseRanks() end
 end

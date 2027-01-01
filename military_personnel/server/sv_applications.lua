@@ -113,7 +113,9 @@ r.handlers.resolve = function(ctx, p)
     end
     if ctx.id == id then return nil, "DENIED" end
     local dest = ctx.graph.units[a.destination_id]
-    local client = m.rankTarget(id)
+    local target, problem = r.target(ctx, id)
+    if not target then return nil, problem end
+    local client = target.player
     local reviewer = a.kind == "transfer" or r.can(ctx, "review", a.destination_id, client)
     local accept = reviewer and (not a.origin_id or r.can(ctx, "accept", a.destination_id, client))
     local release = a.origin_id and r.can(ctx, "release", a.origin_id, client)
@@ -121,8 +123,6 @@ r.handlers.resolve = function(ctx, p)
     if p.mode == "reject" then return decision(ctx, a, "Rejected", signs) end
     if p.mode ~= "approve" or not dest or not dest.active or
         (a.kind == "application" and not dest.accepting) then return nil, "CLOSED" end
-    local target, problem = r.target(ctx, id)
-    if not target then return nil, problem end
     if target.row.unit_id ~= a.origin_id then return nil, "STALE" end
     local plan = util.JSONToTable(a.transfer_plan, false, true)
     if a.kind == "application" and not signs.accept and not signs.release then
