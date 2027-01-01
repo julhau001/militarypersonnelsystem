@@ -113,6 +113,8 @@ function table.Copy(source)
 end
 
 ix.class = {list = {[7] = {uniqueID = "medic"}}}
+ix.type = {number=1}
+cookie = {GetString=function(_, default) return default end}
 ix.command = {list = {}, Add = function(name, def) ix.command.list[name:lower()] = def end}
 net = {Receive = function(channel, fn) net[channel] = fn end}
 function util.AddNetworkString() end

@@ -1,5 +1,6 @@
 local channel = "ixMPS.Ranks"
-local config = {tooltip = true, scoreboard = true}
+local config = {tooltip=cookie.GetString("mps.tooltip","1")=="1", scoreboard=cookie.GetString("mps.scoreboard","1")=="1"}
+local ui,px=ix.militaryUI,ix.militaryUI.Scale
 local materials = {}
 local function insignia(path)
     path = path ~= "" and path or "icon16/shield.png"
@@ -43,7 +44,7 @@ function PLUGIN:ShouldShowPlayerOnScoreboard(client)
         row.mpsAttached = true
         row.Update = function(self, ...)
             update(self, ...)
-            if not IsValid(client) or not IsValid(self.name) then return end
+            if not config.scoreboard or not IsValid(client) or not IsValid(self.name) then return end
             local base = self.name:GetText()
             local decorated = formatName(client, base)
             if decorated ~= base then
@@ -55,11 +56,7 @@ function PLUGIN:ShouldShowPlayerOnScoreboard(client)
     end)
 end
 
-local palette = {
-    bg = Color(21, 25, 21), panel = Color(42, 49, 40), muted = Color(170, 182, 164),
-    text = Color(229, 232, 226), accent = Color(89, 107, 69), hover = Color(111, 130, 86),
-    warning = Color(160, 68, 68)
-}
+local palette = ix.militaryTheme
 local errors = {
     DENIED = "Недостаточно полномочий или превышен предел старшинства.",
     STALE = "Данные изменились. Обновите список и откройте форму заново.",
@@ -75,16 +72,9 @@ local errors = {
     NOT_READY = "Кадровая система пока недоступна."
 }
 local windows = setmetatable({}, {__mode = "k"})
-local window, page, chosen
+local page, chosen, shortcut, receive
 local function request(payload)
-    local char = LocalPlayer():GetCharacter()
-    if not char then return end
-    local raw = util.TableToJSON(payload)
-    if #raw > 4091 then return Derma_Message("Слишком длинный запрос.", "MPS", "Закрыть") end
-    net.Start(channel)
-    net.WriteUInt(char:GetID(), 32)
-    net.WriteString(raw)
-    net.SendToServer()
+    return ui.Send(channel,payload,receive,errors)
 end
 
 local function frame(title, w, h)
@@ -107,7 +97,8 @@ local function label(parent, title, height)
     local l = parent:Add("DLabel")
     l:Dock(TOP)
     l:DockMargin(8, 3, 8, 0)
-    l:SetTall(height or 20)
+    l:SetTall(px(height or 20))
+    l:SetFont("MPS.Small")
     l:SetTextColor(palette.text)
     l:SetText(title)
     return l
@@ -117,7 +108,8 @@ local function button(parent, title, click, dock, width, danger)
     local b = parent:Add("DButton")
     b:Dock(dock or TOP)
     b:DockMargin(4, 4, 4, 4)
-    b:SetSize(width or 110, 30)
+    b:SetSize(px(width or 110),px(30))
+    b:SetFont("MPS.Small")
     b:SetText(title)
     b:SetTextColor(palette.text)
     b.Paint = function(self, w, h)
@@ -146,14 +138,14 @@ local function submit(payload, rev, reason, title)
     plan.reason, plan.expectedRevision = reason, rev
     plan.requestID = util.SHA256(SysTime() .. ":" .. math.random() .. ":" .. reason)
     payload.plan = plan
-    Derma_Query(title .. "\nПричина: " .. reason, "Подтвердите действие", "Подтвердить", function()
+    ui.Confirm(title .. "\nПричина: " .. reason, "Подтвердите действие", "Подтвердить", function()
         if LocalPlayer():GetCharacter() == owner then request(payload) end
     end, "Отмена")
 end
 
 local function manage(action, id, title)
     local revision = page.revision
-    Derma_StringRequest("Управление званиями", title .. "\nПричина", "", function(reason)
+    ui.Prompt("Управление званиями", title .. "\nПричина", "", function(reason)
         submit({action = "manage", operation = action, input = id}, revision, reason, title)
     end)
 end
@@ -190,7 +182,7 @@ local function assignForm(info)
     if not selected or selected.revision ~= info.catalogRevision then
         return Derma_Message(errors.STALE, "MPS", "Закрыть")
     end
-    local f = frame("Изменение звания", 540, 440)
+    local f = frame("Изменение звания", 540, 510)
     local form = f:Add("DScrollPanel")
     form:Dock(FILL)
     label(form, "Военнослужащий    #" .. info.characterID .. "   " .. info.name, 32)
@@ -200,11 +192,11 @@ local function assignForm(info)
     local mode = form:Add("DComboBox")
     mode:Dock(TOP)
     mode:SetTall(30)
-    local action = selected.rank and "assign" or "remove"
+    local action = selected.mode or (selected.rank and "assign" or "remove")
     if selected.rank then
-        mode:AddChoice("Назначить", "assign", true)
-        mode:AddChoice("Повысить", "promote")
-        mode:AddChoice("Понизить", "demote")
+        mode:AddChoice("Назначить", "assign",action=="assign")
+        mode:AddChoice("Повысить", "promote",action=="promote")
+        mode:AddChoice("Понизить", "demote",action=="demote")
         if info.canRestore then mode:AddChoice("Восстановить из истории", "restore") end
     else
         mode:AddChoice("Снять звание", "remove", true)
@@ -232,24 +224,31 @@ end
 
 local function inspect(rank)
     local revision = page.revision
-    Derma_StringRequest("Кадровое действие", "ID персонажа Helix", "", function(value)
+    if shortcut then
+        chosen={rank=rank,revision=revision,mode=shortcut.mode}
+        return request({action="inspect",target=shortcut.target})
+    end
+    ui.Prompt("Кадровое действие", "ID персонажа Helix", "", function(value)
         chosen = {rank = rank, revision = revision}
         request({action = "inspect", target = tonumber(value)})
     end)
 end
 
 local function showCatalog(data)
-    if IsValid(window) then window:Remove() end
+    local window=ui.Render("ranks")
     page = data
     page.owner = LocalPlayer():GetCharacter():GetID()
-    window = frame("Воинские звания    /    " .. data.faction, math.max(960, ScrW() * .65), ScrH() * .83)
+    if shortcut then
+        local actions={assign="Назначить",promote="Повысить",demote="Понизить"}
+        ui.Label(window,actions[shortcut.mode] .. "    /    #" .. shortcut.target .. "    /    Выберите новое звание")
+    end
     local bar = window:Add("DPanel")
-    bar:Dock(BOTTOM)
-    bar:SetTall(40)
+    bar:Dock(TOP)
+    bar:SetTall(px(42))
     bar:SetPaintBackground(false)
     button(bar, "Обновить", function() loadPage(1) end, LEFT)
-    if data.assign then button(bar, "Снять звание", function() inspect(nil) end, LEFT, 125, true) end
-    if data.manage then
+    if data.assign and not shortcut then button(bar, "Снять звание", function() inspect(nil) end, LEFT, 125, true) end
+    if data.manage and not shortcut then
         button(bar, "+ Звание", function() editor() end, LEFT)
         if data.preview and #data.preview.changes > 0 then
             button(bar, "Импорт Lua", function()
@@ -265,14 +264,13 @@ local function showCatalog(data)
         label(window, "Ваше звание     " .. own.abbr .. "   /   " .. own.ru, 26)
     end
     label(window, "СТАРШИНСТВО     /     Страница " .. page.page .. " из " .. page.pages, 30)
-    local scroll = window:Add("DScrollPanel")
-    scroll:Dock(FILL)
+    local scroll=window
     if #data.entries == 0 then label(scroll, "В этой фракции пока нет доступных званий.") end
     for _, rank in ipairs(data.entries) do
         local row = scroll:Add("DPanel")
         row:Dock(TOP)
         row:DockMargin(4, 2, 4, 4)
-        row:SetTall(76)
+        row:SetTall(px(96))
         local icon = insignia(rank.icon)
         local color = Color(tonumber(rank.color:sub(2, 3), 16), tonumber(rank.color:sub(4, 5), 16),
             tonumber(rank.color:sub(6, 7), 16))
@@ -285,12 +283,12 @@ local function showCatalog(data)
         end
         local operations = row:Add("DPanel")
         operations:Dock(RIGHT)
-        operations:SetWide(data.manage and 425 or 125)
+        operations:SetWide(data.manage and not shortcut and px(434) or px(123))
         operations:SetPaintBackground(false)
         if data.assign and rank.active then
-            button(operations, "Назначить", function() inspect(rank) end, RIGHT, 88)
+            button(operations, shortcut and "Выбрать" or "Назначить", function() inspect(rank) end, RIGHT, 88)
         end
-        if data.manage then
+        if data.manage and not shortcut then
             button(operations, "Правка", function() editor(rank) end, RIGHT, 60)
             if rank.active then
                 local default = data.default == rank.id
@@ -319,23 +317,22 @@ local function showCatalog(data)
     end
 end
 
-net.Receive(channel, function()
-    local char = LocalPlayer():GetCharacter()
-    if not char or net.ReadUInt(32) ~= char:GetID() then return end
-    local reply = util.JSONToTable(net.ReadString(), false, true)
-    if not reply then return end
-    if reply.error then
-        return Derma_Message(errors[reply.error] or ("Операция не выполнена (" .. reply.error .. ")."), "MPS", "Закрыть")
-    end
-    if reply.action == "list" then return showCatalog(reply.result) end
-    if reply.action == "inspect" then return assignForm(reply.result) end
-    notification.AddLegacy("Кадровое изменение сохранено", NOTIFY_GENERIC, 3)
+receive=function(reply)
+    if reply.action=="list" then return showCatalog(reply.result) end
+    if reply.action=="inspect" then return assignForm(reply.result) end
+    notification.AddLegacy("Кадровое изменение сохранено",NOTIFY_GENERIC,3)
+    shortcut=nil
     loadPage(page and page.page or 1)
-end)
+end
+
+ui.pages.ranks=function(opts)
+    shortcut=opts.target and opts or nil
+    loadPage(1)
+end
 
 function ix.militaryDisplay.CloseRanks()
     for panel in pairs(windows) do
         if IsValid(panel) then panel:Remove() end
     end
-    page, chosen = nil, nil
+    page, chosen, shortcut = nil, nil, nil
 end

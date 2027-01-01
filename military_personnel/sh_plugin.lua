@@ -2,11 +2,13 @@ PLUGIN.name = "Military Personnel System"
 PLUGIN.author = "MPS"
 PLUGIN.description = "Кадровое ядро и системы званий и подразделений Military RP."
 
-ix.util.Include("commands/sh_ranks.lua")
+ix.util.Include("commands/sh_menu.lua")
+ix.util.Include("config/cl_theme.lua")
+ix.util.Include("interface/cl_menu.lua")
 ix.util.Include("interface/cl_ranks.lua")
-ix.util.Include("commands/sh_regiments.lua")
 ix.util.Include("integrations/sh_communications.lua")
 ix.util.Include("interface/cl_regiments.lua")
+ix.util.Include("interface/cl_dashboard.lua")
 if CLIENT then return end
 
 -- Helix reuses the plugin table on reload. Retire outstanding callbacks first.
@@ -36,9 +38,9 @@ ix.util.Include("server/sv_transfers.lua")
 ix.util.Include("server/sv_applications.lua")
 ix.util.Include("server/sv_personnel.lua")
 ix.util.Include("server/sv_communications.lua")
+ix.util.Include("server/sv_menu.lua")
 ix.util.Include("server/sv_regiment_queries.lua")
-ix.util.Include("network/sv_regiments.lua")
-ix.util.Include("network/sv_ranks.lua")
+ix.util.Include("network/sv_menu.lua")
 ix.util.Include("integrations/sv_helix.lua")
 
 function PLUGIN:DatabaseConnected()

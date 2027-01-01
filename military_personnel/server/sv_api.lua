@@ -159,11 +159,27 @@ function m.logs.List(player, opts, done)
     if not integer(limit, 1, 50) or ((before ~= nil or event ~= nil) and
         (not integer(before, 0, 9999999999) or type(event) ~= "string" or
         #event ~= 64 or not event:match("^%x+$"))) then return done(nil, "INVALID") end
+    local id,kind,search,from,to=opts.characterID,opts.kind,opts.search,opts.from,opts.to
+    if (id~=nil and not integer(id,1,4294967295)) or (kind~=nil and not m.rs.str(kind,64))
+        or (search~=nil and not m.rs.str(search,96)) or (from~=nil and not integer(from,0,9999999999))
+        or (to~=nil and not integer(to,0,9999999999)) or (from and to and from>=to) then
+        return done(nil,"INVALID")
+    end
     m.authorized(player, "logs.view", nil, function(ctx, recheck)
         local filter = ""
         if before then
             filter = " AND (occurred_at<" .. before .. " OR (occurred_at=" .. before ..
                 " AND event_id<" .. text(event) .. "))"
+        end
+        if id then filter=filter .. " AND (actor_id=" .. id .. " OR target_id=" .. id .. ")" end
+        if kind then filter=filter .. " AND event_type=" .. text(kind) end
+        if from then filter=filter .. " AND occurred_at>=" .. from end
+        if to then filter=filter .. " AND occurred_at<" .. to end
+        if search then
+            local value=text(search)
+            filter=filter .. " AND (INSTR(LOWER(actor_name),LOWER(" .. value .. "))>0" ..
+                " OR INSTR(LOWER(target_name),LOWER(" .. value .. "))>0" ..
+                " OR INSTR(LOWER(reason),LOWER(" .. value .. "))>0)"
         end
         local rows, err = db.query("SELECT event_id,actor_id,actor_name,event_type,target_id,target_name," ..
             "subject,before_value,after_value,reason,occurred_at FROM ix_mps_events WHERE " .. scope() ..

@@ -201,6 +201,7 @@ end
 testRanks()
 testRegiments()
 testPersonnel()
+testMenu()
 assert(executeSQL("UPDATE ix_mps_migrations SET checksum='damaged'") ~= false)
 m = boot()
 assert(m.state == "blocked" and m.failure == "MIGRATION_MISMATCH")

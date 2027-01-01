@@ -39,7 +39,8 @@ local function inspect(ctx, id)
         rights[action] = r.can(ctx, action, row.unit_id, target.player)
         visible = visible or rights[action]
     end
-    rights.transfer = editable and (rights.release or m.adminAccess(ctx.player, "transfer.manage", target.player))
+    rights.transfer = editable and (rights.release or m.adminAccess(ctx.player, "transfer.manage", target.player)
+        or (not row.unit_id and r.command(ctx, "accept")))
     rights.override = m.adminAccess(ctx.player, "hierarchy.override", target.player)
     rights.appoint = editable and m.adminAccess(ctx.player, "command.assign", target.player)
     rights.delegate = editable and row.unit_id and r.command(ctx, "delegate", row.unit_id) and
@@ -60,7 +61,9 @@ function m.regiments.Query(client, query, opts, done)
         ctx.graph, ctx.guards = r.graphs[ctx.faction], {}
         if not ctx.graph then return nil, "INVALID_FACTION" end
         local result, err
-        if query == "units" or query == "positions" then
+        if query == "overview" then result, err = r.dashboard(ctx)
+        elseif query == "tree" then result, err = r.tree(ctx,opts,page)
+        elseif query == "units" or query == "positions" then
             result, err = collection(ctx, query == "positions", unit, page)
         elseif query == "details" then
             local d = ctx.graph.units[unit]

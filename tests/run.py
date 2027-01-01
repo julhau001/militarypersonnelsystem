@@ -67,15 +67,18 @@ try:
     g.testRanks = lambda: lua.execute((root / "tests/ranks.lua").read_text(), name="@ranks.lua")
     g.testRegiments = lambda: lua.execute((root / "tests/regiments.lua").read_text(), name="@regiments.lua")
     g.testPersonnel = lambda: lua.execute((root / "tests/personnel.lua").read_text(), name="@personnel.lua")
+    g.testMenu = lambda: lua.execute((root / "tests/menu.lua").read_text(), name="@menu.lua")
     if os.getenv("MPS_TEST_CAMI"):
         g.CAMISource = Path(os.environ["MPS_TEST_CAMI"]).read_text()
-    if os.getenv("MPS_TEST_STAGE4"):
-        with zipfile.ZipFile(os.environ["MPS_TEST_STAGE4"]) as archive:
+    if os.getenv("MPS_TEST_STAGE4") or os.getenv("MPS_TEST_STAGE5"):
+        stage = 5 if os.getenv("MPS_TEST_STAGE5") else 4
+        g.oldMigrationCount = stage - 1
+        with zipfile.ZipFile(os.environ[f"MPS_TEST_STAGE{stage}"]) as archive:
             g.include = lambda path: lua.execute(archive.read("military_personnel/" + path), name="@" + path)
             lua.execute("""
                 ix.faction.indices[1].uniqueID = "usarmy"
                 local old = boot()
-                assert(old.state == "ready" and countRows("migrations") == 3)
+                assert(old.state == "ready" and countRows("migrations") == oldMigrationCount)
                 run(function(cb) old.personnel.Get(actor, char.id, cb) end)
                 legacyEvents = countRows("events")
             """)
@@ -86,7 +89,7 @@ try:
             local p = run(function(cb) updated.personnel.Get(actor, char.id, cb) end)
             assert(p.revision == 1 and p.rankID == "pvt" and countRows("notices") == 0)
             assert(boot().state == "ready" and countRows("events") == legacyEvents)
-            print("PASS stage 4 upgrade, no retroactive notifications or repeated seed")
+            print("PASS upgrade from stage " .. (oldMigrationCount+1) .. ", no retroactive notifications or repeated seed")
         """)
     elif os.getenv("MPS_TEST_STAGE3"):
         with zipfile.ZipFile(os.environ["MPS_TEST_STAGE3"]) as archive:
